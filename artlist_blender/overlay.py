@@ -1,7 +1,9 @@
 """Floating generation UI over the 3D Viewport, drawn entirely by the add-on.
 
-    ( Scene builder | 3D Model | Image | Video | Asset )  ( model v ) ( settings ) ( credits )
-    [ reference ]  prompt, typed right here                               ( Generate )
+    ( Scene builder | 3D Model | Image | Video | Asset )      ( model v ) (settings) ( credits )
+    ( (reference)  prompt, typed right here                                 ( Generate ) )
+
+Both rows share their left and right edges. Colors follow Artlist's own palette (yellow on near-black).
 
 Above that row a panel opens for the model list, model settings, reference picker and the
 asset browser. Nothing here uses Blender's dialogs: text is typed into the bar itself (with
@@ -27,12 +29,15 @@ last_click = ""       # most recent element clicked (for tests and debugging)
 SLOTS = 72            # click targets available to panel rows and chips
 
 STATE = {"panel": None, "region": 0, "scroll": 0, "edit": None, "field": None, "filter": "",
-         "session": False, "korean": False, "hits": {}}
+         "session": False, "korean": False, "hits": {}, "tab_seen": None, "tab_slide": None}
 
-TABS = (("tab:SCENE", "Scene builder", 132, "scene"), ("tab:MODEL3D", "3D Model", 114, "cube"),
-        ("tab:IMAGE", "Image", 92, "image"), ("tab:VIDEO", "Video", 92, "video"), ("tab:ASSET", "Asset", 92, "folder"))
-CHIPS = (("model", 176), ("settings", 46), ("account", 150), ("discard", 88))
-KEYS = tuple(t[0] for t in TABS) + tuple(k for k, _ in CHIPS) + ("ref", "prompt", "ime", "action")
+# tab widths give every label the same padding (icon 13 + gap 8 + label + 16 on each side)
+TABS = (("tab:SCENE", "Scene builder", 130, "scene"), ("tab:MODEL3D", "3D Model", 108, "cube"),
+        ("tab:IMAGE", "Image", 90, "image"), ("tab:VIDEO", "Video", 86, "video"), ("tab:ASSET", "Asset", 84, "folder"))
+CHIPS = (("model", 166), ("settings", 34), ("account", 150))
+BAR_W, MODEL_MIN, MODEL_MAX = 880, 110, 240  # the row of tabs and chips spans exactly the bar's width
+TAB_SLIDE = 0.16      # seconds the active-tab pill takes to slide to a new tab
+KEYS = tuple(t[0] for t in TABS) + tuple(k for k, _ in CHIPS) + ("ref", "prompt", "ime", "discard", "action")
 TIPS = {
     "tab:SCENE": "Describe a scene and let Claude build it here as editable geometry",
     "tab:MODEL3D": "Generate a textured 3D model", "tab:IMAGE": "Generate or restyle an image",
@@ -61,19 +66,26 @@ def _bar_enabled(context):
 
 
 def layout(region_width, ui, pending=False, tab="IMAGE", editing=False):
-    """Rectangles (x, y, w, h) of the fixed elements in region pixels, or None if the region is too narrow."""
+    """Rectangles (x, y, w, h) of the fixed elements in region pixels, or None if the region is too narrow.
+
+    The prompt bar and the row above it share their left and right edges: tabs sit on the left,
+    chips on the right, and the model chip stretches to fill what is left between them.
+    """
     if region_width < 440 * ui:
         return None
-    bar_w = min(region_width - 48 * ui, 760 * ui)
+    bar_w = round(min(region_width - 32 * ui, BAR_W * ui))
     bar_h, pad = 60 * ui, 8 * ui
-    x0, y0 = (region_width - bar_w) / 2, 30 * ui
+    x0, y0 = round((region_width - bar_w) / 2), 30 * ui
     r = {"bar": (x0, y0, bar_w, bar_h)}
-    ref = 44 * ui
-    r["ref"] = (x0 + pad, y0 + (bar_h - ref) / 2, ref, ref)
-    act_w, act_h = 132 * ui, 44 * ui
-    r["action"] = (x0 + bar_w - pad - act_w, y0 + (bar_h - act_h) / 2, act_w, act_h)
+    ref = bar_h - 2 * pad  # a circle, concentric with the bar's round end
+    r["ref"] = (x0 + pad, y0 + pad, ref, ref)
+    act_w, act_h = 132 * ui, bar_h - 2 * pad
+    r["action"] = (x0 + bar_w - pad - act_w, y0 + pad, act_w, act_h)
     px = x0 + pad + ref + pad
     pw = r["action"][0] - pad - px
+    if pending:  # the way out sits right next to Approve
+        r["discard"] = (r["action"][0] - pad - 88 * ui, y0 + pad, 88 * ui, act_h)
+        pw -= 88 * ui + pad
     if editing:  # room for the Korean / English switch
         ime_w = 38 * ui
         r["ime"] = (px + pw - ime_w, y0 + (bar_h - 26 * ui) / 2, ime_w, 26 * ui)
@@ -82,33 +94,33 @@ def layout(region_width, ui, pending=False, tab="IMAGE", editing=False):
 
     # row above the bar: a segmented control for the tabs, then stand-alone chips
     gap, inset, row_h = 8 * ui, 4 * ui, 34 * ui
-    avail = region_width - 32 * ui
-    chips = [[k, w] for k, w in CHIPS if (k != "discard" or pending) and (k not in ("model", "settings") or tab != "ASSET")]
+    chips = [k for k, _ in CHIPS if k == "account" or tab != "ASSET"]
+    widths = dict(CHIPS, model=MODEL_MIN)
     tab_ws = [t[2] for t in TABS]
 
-    def total():
-        return sum(tab_ws) * ui + 2 * inset + sum(gap + w * ui for _, w in chips)
-    if total() > avail:
-        chips = [c for c in chips if c[0] != "account"]
-    if total() > avail:
+    def needed():
+        return sum(tab_ws) * ui + 2 * inset + sum(gap + widths[k] * ui for k in chips)
+    if needed() > bar_w:
+        chips.remove("account")
+    if needed() > bar_w:
         tab_ws = [44] * len(TABS)  # icons only
         r["compact"] = True
-    if total() > avail:
-        for c in chips:
-            if c[0] == "model":
-                c[1] = 110
-    if total() > avail:
-        chips = [c for c in chips if c[0] not in ("model",)]
-    x, ry = (region_width - total()) / 2, y0 + bar_h + 12 * ui
-    r["tabs"] = (x, ry, sum(tab_ws) * ui + 2 * inset, row_h)
-    tx = x + inset
+    if needed() > bar_w and "model" in chips:
+        chips.remove("model")
+    ry = y0 + bar_h + 10 * ui
+    tabs_w = sum(tab_ws) * ui + 2 * inset
+    r["tabs"] = (x0, ry, tabs_w, row_h)
+    tx = x0 + inset
     for t, w in zip(TABS, tab_ws):
         r[t[0]] = (tx, ry + inset, w * ui, row_h - 2 * inset)
         tx += w * ui
-    x += r["tabs"][2] + gap
-    for key, w in chips:
-        r[key] = (x, ry, w * ui, row_h)
-        x += w * ui + gap
+    x = x0 + bar_w
+    for key in reversed(chips):  # right to left; the model chip is the leftmost and takes the slack
+        w = widths[key] * ui
+        if key == "model":
+            w = min(MODEL_MAX * ui, x - (x0 + tabs_w + gap))
+        r[key] = (x - w, ry, w, row_h)
+        x -= w + gap
     r["row_top"] = ry + row_h
     return r
 
@@ -453,12 +465,27 @@ def _rrect(rect, radius, color, line=None, line_width=0.0, bottom=None, line_bot
     _strip(outer, _outline(rect, radius, 1.0), edges, [_clear(e) for e in edges])
 
 
-def _glow(rect, radius, color, spread, offset_y=0.0):
-    """A soft halo (or, in black and shifted down, a drop shadow) around a rounded rectangle."""
+def _glow(rect, radius, color, spread, offset_y=0.0, fill=True):
+    """A soft halo (or, in black and shifted down, a drop shadow) around a rounded rectangle.
+
+    The falloff is eased over a few rings, so the edge fades out instead of ending in a visible line.
+    """
     shifted = (rect[0], rect[1] + offset_y, rect[2], rect[3])
-    outer = _outline(shifted, radius)
-    _poly(outer, color)
-    _strip(outer, _outline(shifted, radius, spread), [color] * len(outer), [_clear(color)] * len(outer))
+    ring = _outline(shifted, radius)
+    if fill:
+        _poly(ring, color)
+    shade = color
+    for t in (0.2, 0.42, 0.68, 1.0):
+        nxt = _outline(shifted, radius, spread * t)
+        fade = tuple(color[:3]) + (color[3] * (1.0 - t) ** 2,)
+        _strip(ring, nxt, [shade] * len(ring), [fade] * len(ring))
+        ring, shade = nxt, fade
+
+
+def _shadow(rect, radius, ui, lift=1.0):
+    """Elevation: a wide soft shadow below plus a tight one that anchors the shape."""
+    _glow(rect, radius, (0, 0, 0, 0.20), 22 * ui * lift, -7 * ui * lift)
+    _glow(rect, radius, (0, 0, 0, 0.22), 4 * ui, -1 * ui)
 
 
 def _corner_mask(rect, radius, color):
@@ -466,42 +493,52 @@ def _corner_mask(rect, radius, color):
     x, y, w, h = rect
     square = ((x + w, y + h), (x, y + h), (x, y), (x + w, y))
     for (px, py), (cx, cy, start) in zip(square, _corners(rect, radius)):
-        _poly([(px, py)] + _circle(cx, cy, radius, start, 90, 8), color)
+        _poly([(px, py)] + _circle(cx, cy, radius, start, 90, 14), color)
 
 
 def _spark(cx, cy, r, color):
-    for ox, oy, rr in ((0.0, 0.0, r), (r * 0.95, r * 0.8, r * 0.38)):
+    """Two four-pointed sparkles with curved, concave sides."""
+    for ox, oy, rr in ((-r * 0.14, -r * 0.1, r), (r * 0.82, r * 0.74, r * 0.4)):
         pts = [(cx + ox, cy + oy)]
-        for i in range(9):
-            rad = rr if i % 2 == 0 else rr * 0.28
-            a = math.radians(90 + i * 45)
-            pts.append((cx + ox + rad * math.cos(a), cy + oy + rad * math.sin(a)))
+        for i in range(33):
+            a = math.radians(i * 11.25)
+            c, n = math.cos(a), math.sin(a)
+            pts.append((cx + ox + rr * math.copysign(abs(c) ** 3.4, c), cy + oy + rr * math.copysign(abs(n) ** 3.4, n)))
         _poly(pts, color)
+
+
+def _grid(cx, cy, s, ui):
+    """Snap an icon to the pixel grid so that its straight strokes stay sharp. Returns (cx, cy, s, line width)."""
+    lw = max(1.0, round(1.5 * ui))
+    half = 0.5 if int(lw) % 2 else 0.0  # odd widths are sharp when centred on a pixel, even ones between two
+    return math.floor(cx) + half, math.floor(cy) + half, max(1.0, math.floor(s + 0.5)), lw
 
 
 def _icon(name, cx, cy, s, color, ui):
     """Small line icons drawn in a box of half-size `s` around (cx, cy)."""
-    lw = 1.5 * ui
+    cx, cy, s, lw = _grid(cx, cy, s, ui)
 
     def at(pts):
-        return [(cx + x * s, cy + y * s) for x, y in pts]
+        return [(cx + round(x * s), cy + round(y * s)) for x, y in pts]
     if name == "image":
-        _line(_outline((cx - s, cy - s * 0.8, 2 * s, 1.6 * s), 0.3 * s), lw, color, True)
-        _line(at([(-0.72, -0.42), (-0.25, 0.08), (0.08, -0.22), (0.38, 0.05), (0.76, -0.38)]), lw, color)
-        _poly(_circle(cx + 0.42 * s, cy + 0.36 * s, 0.15 * s, steps=10), color)
+        v = round(s * 0.8)
+        _line(_outline((cx - s, cy - v, 2 * s, 2 * v), 0.3 * s), lw, color, True)
+        _line([(cx + x * s, cy + y * s) for x, y in ((-0.72, -0.42), (-0.25, 0.08), (0.08, -0.22), (0.38, 0.05), (0.76, -0.38))], lw, color)
+        _poly(_circle(cx + 0.42 * s, cy + 0.36 * s, 0.16 * s, steps=12), color)
     elif name == "video":
-        _line(_outline((cx - s, cy - s * 0.78, 2 * s, 1.56 * s), 0.35 * s), lw, color, True)
-        _poly(at([(-0.28, -0.42), (0.5, 0.0), (-0.28, 0.42)]), color)
+        v = round(s * 0.8)
+        _line(_outline((cx - s, cy - v, 2 * s, 2 * v), 0.35 * s), lw, color, True)
+        _poly([(cx + x * s, cy + y * s) for x, y in ((-0.28, -0.42), (0.5, 0.0), (-0.28, 0.42))], color)
     elif name == "cube":
-        hexagon = [(math.cos(math.radians(90 + 60 * i)), math.sin(math.radians(90 + 60 * i))) for i in range(6)]
-        _line(at(hexagon), lw, color, True)
-        _line(at([hexagon[1], (0, 0), hexagon[5]]), lw, color)
-        _line(at([(0, 0), hexagon[3]]), lw, color)
+        hexagon = [(cx + s * math.cos(math.radians(90 + 60 * i)), cy + s * math.sin(math.radians(90 + 60 * i))) for i in range(6)]
+        _line(hexagon, lw, color, True)
+        _line([hexagon[1], (cx, cy), hexagon[5]], lw, color)
+        _line([(cx, cy), hexagon[3]], lw, color)
     elif name == "clock":
         _line(_circle(cx, cy, s * 0.95), lw, color)
         _line(at([(0, 0.52), (0, 0), (0.38, -0.22)]), lw, color)
     elif name == "chevron":
-        _line(at([(-0.7, 0.35), (0, -0.35), (0.7, 0.35)]), lw, color)
+        _line([(cx - 0.7 * s, cy + 0.35 * s), (cx, cy - 0.35 * s), (cx + 0.7 * s, cy + 0.35 * s)], lw, color)
     elif name == "plus":
         _line(at([(-1, 0), (1, 0)]), lw, color)
         _line(at([(0, -1), (0, 1)]), lw, color)
@@ -568,16 +605,23 @@ def _hover(region):
     return None
 
 
+# Artlist's own palette: yellow #FFDA2A on near-black #171717, white text with grey steps #C7C7C7 and #898989
 WHITE = (1.0, 1.0, 1.0)
-PANEL = (0.085, 0.087, 0.098, 0.96)
-WARN = (1.0, 0.64, 0.36, 1.0)
+PANEL = (0.09, 0.09, 0.09, 0.96)
+INK = (0.09, 0.09, 0.09, 1.0)       # text and icons on the accent color
+WARN = (1.0, 0.50, 0.36, 1.0)
 OK = (0.42, 0.86, 0.56, 1.0)
 
 
 def _icon_ext(name, cx, cy, s, color, ui):
-    lw = 1.5 * ui
+    if name not in ("scene", "folder", "sliders", "check", "refresh", "import", "info"):
+        return _icon(name, cx, cy, s, color, ui)
+    cx, cy, s, lw = _grid(cx, cy, s, ui)
 
     def at(pts):
+        return [(cx + round(x * s), cy + round(y * s)) for x, y in pts]
+
+    def free(pts):  # diagonal strokes keep their exact shape
         return [(cx + x * s, cy + y * s) for x, y in pts]
     if name == "scene":
         _line(at([(-0.95, -0.7), (-0.95, 0.15), (-0.1, 0.15), (-0.1, -0.7)]), lw, color, True)
@@ -585,24 +629,22 @@ def _icon_ext(name, cx, cy, s, color, ui):
     elif name == "folder":
         _line(at([(-1, -0.7), (1, -0.7), (1, 0.42), (0.05, 0.42), (-0.2, 0.75), (-1, 0.75)]), lw, color, True)
     elif name == "sliders":
-        for y, kx in ((0.42, 0.35), (-0.42, -0.35)):
+        for y, kx in ((0.45, 0.35), (-0.45, -0.35)):
             _line(at([(-1, y), (1, y)]), lw, color)
-            _poly(_circle(cx + kx * s, cy + y * s, 0.3 * s, steps=10), color)
+            _poly(_circle(cx + kx * s, cy + round(y * s), 0.32 * s, steps=14), color)
     elif name == "check":
-        _line(at([(-0.75, 0.0), (-0.2, -0.55), (0.8, 0.6)]), 1.8 * ui, color)
+        _line(free([(-0.75, 0.0), (-0.2, -0.55), (0.8, 0.6)]), 1.8 * ui, color)
     elif name == "refresh":
         _line(_circle(cx, cy, s * 0.85, 60, 290, 18), lw, color)
-        _poly(at([(0.2, 1.0), (0.95, 0.75), (0.35, 0.3)]), color)
+        _poly(free([(0.2, 1.0), (0.95, 0.75), (0.35, 0.3)]), color)
     elif name == "import":
         _line(at([(0, 0.85), (0, -0.2)]), lw, color)
-        _line(at([(-0.45, 0.2), (0, -0.25), (0.45, 0.2)]), lw, color)
+        _line(free([(-0.45, 0.2), (0, -0.25), (0.45, 0.2)]), lw, color)
         _line(at([(-0.85, -0.3), (-0.85, -0.8), (0.85, -0.8), (0.85, -0.3)]), lw, color)
     elif name == "info":
         _line(_circle(cx, cy, s * 0.95), lw, color)
         _line(at([(0, -0.5), (0, 0.1)]), lw, color)
         _poly(_circle(cx, cy + 0.48 * s, 0.12 * s, steps=8), color)
-    else:
-        _icon(name, cx, cy, s, color, ui)
 
 
 def _field_text(rect, text, placeholder, edit_key, size, ui, accent, pad):
@@ -652,10 +694,10 @@ def _row_thumb(name, rect, ui):
 
 def _draw_panel(data, hover, accent):
     ui, panel = data["ui"], data["panel"]
-    _glow(panel, 16 * ui, (0, 0, 0, 0.30), 18 * ui, -6 * ui)
+    _shadow(panel, 16 * ui, ui, 1.2)
     _rrect(panel, 16 * ui, PANEL, WHITE + (0.18,), 1.0, line_bottom=WHITE + (0.05,))
     slot = 0
-    ink_dark = (0.04, 0.07, 0.06, 1.0)
+    ink_dark = INK
     for row, rect in data["rows"]:
         x, y, w, h = rect
         cy = y + h / 2
@@ -715,23 +757,72 @@ def _draw_panel(data, hover, accent):
         _rrect((x + w - 7 * ui, ky, 3 * ui, knob), 1.5 * ui, WHITE + (0.28,))
 
 
-def _draw_chip(key, rect, label, hover, ui, icon=None, dot=None, chevron=False, active=False):
+def _split_amount(text):
+    """("42,940", " credits") when the label starts with a number, so the number can stand out."""
+    head, _, tail = text.partition(" ")
+    if tail and head.replace(",", "").replace(".", "").isdigit():
+        return head, " " + tail
+    return text, ""
+
+
+def _draw_chip(key, rect, label, hover, ui, icon=None, dot=None, chevron=False, active=False, amount=False):
     x, y, w, h = rect
     lit = hover == key or active
-    _glow(rect, h / 2, (0, 0, 0, 0.20), 8 * ui, -2 * ui)
-    _rrect(rect, h / 2, _over(WHITE + (0.09 if lit else 0.0,), PANEL), WHITE + (0.16,), 1.0, line_bottom=WHITE + (0.05,))
-    ink = WHITE + (1.0 if lit else 0.74,)
+    _shadow(rect, h / 2, ui, 0.6)
+    _rrect(rect, h / 2, _over(WHITE + (0.09 if lit else 0.0,), PANEL), WHITE + (0.24 if lit else 0.16,), 1.0,
+           line_bottom=WHITE + (0.08 if lit else 0.05,))
+    ink = WHITE + (1.0 if lit else 0.78,)
     if icon and not label:
         _icon_ext(icon, x + w / 2, y + h / 2, 6.5 * ui, ink, ui)
         return
     left = x + 14 * ui
     if dot:
-        _poly(_circle(left + 3 * ui, y + h / 2, 3.2 * ui, steps=12), dot)
-        left += 13 * ui
-    right = x + w - (26 * ui if chevron else 12 * ui)
-    _text(label, left, y + h / 2, 12 * ui, ink, right - left)
+        _poly(_circle(left + 3 * ui, y + h / 2, 5.5 * ui, steps=16), tuple(dot[:3]) + (dot[3] * 0.18,))
+        _poly(_circle(left + 3 * ui, y + h / 2, 3 * ui, steps=16), dot)
+        left += 14 * ui
+    right = x + w - (28 * ui if chevron else 14 * ui)
+    head, tail = _split_amount(label) if amount else (label, "")
+    if tail and text_width(label, 12 * ui) <= right - left:
+        left += _text(head, left, y + h / 2, 12 * ui, WHITE + (1.0 if lit else 0.92,))
+        _text(tail, left, y + h / 2, 12 * ui, WHITE + (0.72 if lit else 0.52,))
+    else:
+        _text(label, left, y + h / 2, 12 * ui, ink, right - left)
     if chevron:
-        _icon("chevron", x + w - 16 * ui, y + h / 2, 4.5 * ui, ink, ui)
+        _icon("chevron", x + w - 17 * ui, y + h / 2 - (1 * ui if active else 0), 4 * ui, WHITE + (1.0 if lit else 0.6,), ui)
+
+
+def _slide_tick():
+    """Redraw at frame rate while the active-tab pill slides, then stop."""
+    slide = STATE["tab_slide"]
+    if slide is None:
+        return None
+    if time.time() - slide[1] > TAB_SLIDE + 0.3:  # nothing drew the last frame (bar hidden): give up
+        STATE["tab_slide"] = None
+    try:
+        _addon()._redraw()
+    except Exception:
+        STATE["tab_slide"] = None
+    return 1 / 60 if STATE["tab_slide"] else None
+
+
+def _tab_pill(context, r, tab_key):
+    """Rectangle of the active-tab pill; it slides for a moment after the tab changes."""
+    target = r[tab_key]
+    if STATE["tab_seen"] != tab_key:
+        if STATE["tab_seen"] in r:
+            STATE["tab_slide"] = (STATE["tab_seen"], time.time())
+        STATE["tab_seen"] = tab_key
+    slide = STATE["tab_slide"]
+    if slide is None:
+        return target
+    t = (time.time() - slide[1]) / TAB_SLIDE
+    if t >= 1.0 or slide[0] not in r:
+        STATE["tab_slide"] = None
+        return target
+    if not bpy.app.timers.is_registered(_slide_tick):  # redraws until the slide ends
+        bpy.app.timers.register(_slide_tick, first_interval=0.0)
+    ease = 1.0 - (1.0 - max(0.0, t)) ** 3
+    return tuple(a + (b - a) * ease for a, b in zip(r[slide[0]], target))
 
 
 def _draw_ui(context):
@@ -747,28 +838,28 @@ def _draw_ui(context):
     tab = p.bar_tab
     here = STATE["region"] == context.region.as_pointer()
     accent = tuple(addon._prefs(context).accent) + (1.0,)
-    accent_hi = tuple(min(1.0, c * 1.12 + 0.06) for c in accent[:3]) + (1.0,)
-    accent_lo = tuple(c * 0.86 for c in accent[:3]) + (1.0,)
+    accent_hi = tuple(c + (1.0 - c) * 0.16 for c in accent[:3]) + (1.0,)
+    accent_lo = tuple(c * 0.93 for c in accent[:3]) + (1.0,)
 
     if data["panel"]:
         _draw_panel(data, hover, accent)
 
     # tabs
     x, y, w, h = r["tabs"]
-    _glow(r["tabs"], h / 2, (0, 0, 0, 0.20), 8 * ui, -2 * ui)
+    _shadow(r["tabs"], h / 2, ui, 0.6)
     _rrect(r["tabs"], h / 2, PANEL, WHITE + (0.16,), 1.0, line_bottom=WHITE + (0.05,))
+    pill = _tab_pill(context, r, "tab:" + tab)
+    _rrect(pill, pill[3] / 2, WHITE + (0.15,), WHITE + (0.26,), 1.0, bottom=WHITE + (0.11,), line_bottom=WHITE + (0.05,))
     for key, label, _w, icon in TABS:
         tx, ty, tw, th = r[key]
         active = key == "tab:" + tab
-        if active:
-            _rrect(r[key], th / 2, WHITE + (0.17,), WHITE + (0.22,), 1.0, bottom=WHITE + (0.11,), line_bottom=WHITE + (0.04,))
-        elif hover == key:
-            _rrect(r[key], th / 2, WHITE + (0.06,))
-        ink = WHITE + (1.0 if active or hover == key else 0.6,)
+        if hover == key and not active:
+            _rrect(r[key], th / 2, WHITE + (0.07,))
+        ink = WHITE + (1.0 if active else 0.9 if hover == key else 0.62,)
         if r.get("compact"):
             _icon_ext(icon, tx + tw / 2, ty + th / 2, 6.5 * ui, accent if active else ink, ui)
         else:
-            start = tx + (tw - (text_width(label, 12 * ui) + 21 * ui)) / 2
+            start = round(tx + (tw - (text_width(label, 12 * ui) + 21 * ui)) / 2)
             _icon_ext(icon, start + 6.5 * ui, ty + th / 2, 6.5 * ui, accent if active else ink, ui)
             _text(label, start + 21 * ui, ty + th / 2, 12 * ui, ink)
 
@@ -780,19 +871,19 @@ def _draw_ui(context):
         _draw_chip("settings", r["settings"], "", hover, ui, icon="sliders", active=panel_here == "settings")
     if "account" in r:
         text, connected = account_label(p)
-        _draw_chip("account", r["account"], text, hover, ui, dot=OK if connected else WHITE + (0.35,))
-    if "discard" in r:
-        _draw_chip("discard", r["discard"], "Discard", hover, ui, dot=WARN)
+        _draw_chip("account", r["account"], text, hover, ui, dot=OK if connected else WHITE + (0.35,), amount=True)
 
     # bar
     x, y, w, h = r["bar"]
-    _glow(r["bar"], h / 2, (0, 0, 0, 0.26), 16 * ui, -5 * ui)
     editing = STATE["edit"] == "prompt" and here
-    _rrect(r["bar"], h / 2, PANEL, accent[:3] + (0.75,) if editing else WHITE + (0.20,), 1.0,
-           line_bottom=accent[:3] + (0.35,) if editing else WHITE + (0.05,))
+    _shadow(r["bar"], h / 2, ui)
+    if editing:  # focus ring
+        _glow(r["bar"], h / 2, accent[:3] + (0.20,), 7 * ui, fill=False)
+    _rrect(r["bar"], h / 2, PANEL, accent[:3] + (0.80,) if editing else WHITE + (0.20,), 1.0,
+           line_bottom=accent[:3] + (0.40,) if editing else WHITE + (0.05,))
 
     x, y, w, h = r["ref"]
-    radius = 12 * ui
+    radius = h / 2
     if tab in GENERATE_TABS:
         lit = hover == "ref" or panel_here == "ref"
         shown = False
@@ -806,16 +897,18 @@ def _draw_ui(context):
         if shown:
             _rrect(r["ref"], radius, (0, 0, 0, 0), accent if lit else WHITE + (0.55,), 1.5 * ui)
         else:
-            _rrect(r["ref"], radius, WHITE + (0.11 if lit else 0.06,), WHITE + (0.30 if lit else 0.16,), 1.0)
             label = reference_label(p)
-            if label:
-                _icon("image", x + w / 2, y + h / 2 + 6 * ui, 7 * ui, accent, ui)
-                _text(label, x + w / 2, y + 11 * ui, 9 * ui, WHITE + (0.9,), w - 6 * ui, "CENTER")
+            if label:  # a reference is set: tint the button
+                _rrect(r["ref"], radius, accent[:3] + (0.20 if lit else 0.13,), accent[:3] + (0.75 if lit else 0.5,), 1.0)
+                _icon("image", x + w / 2, y + h / 2 + 5 * ui, 6.5 * ui, accent, ui)
+                _text(label, x + w / 2, y + 12.5 * ui, 8.5 * ui, WHITE + (0.92,), w - 12 * ui, "CENTER")
             else:
-                _icon("plus", x + w / 2, y + h / 2, 6.5 * ui, WHITE + (0.95 if lit else 0.7,), ui)
+                _rrect(r["ref"], radius, WHITE + (0.13 if lit else 0.07,), WHITE + (0.30 if lit else 0.16,), 1.0,
+                       line_bottom=WHITE + (0.12 if lit else 0.06,))
+                _icon("plus", x + w / 2, y + h / 2, 6.5 * ui, WHITE + (1.0 if lit else 0.78,), ui)
     else:
-        _rrect(r["ref"], radius, WHITE + (0.06,), WHITE + (0.14,), 1.0)
-        _icon_ext("scene" if tab == "SCENE" else "folder", x + w / 2, y + h / 2, 8 * ui, accent, ui)
+        _rrect(r["ref"], radius, WHITE + (0.05,))  # not a button here: just the tab's mark
+        _icon_ext("scene" if tab == "SCENE" else "folder", x + w / 2, y + h / 2, 7.5 * ui, accent, ui)
 
     prompt, placeholder, status, action = bar_texts(p, busy, pending)
     x, y, w, h = r["prompt"]
@@ -828,42 +921,57 @@ def _draw_ui(context):
         _text("한" if korean else "EN", ix + iw / 2, iy + ih / 2, 11 * ui, WHITE + (0.95,), None, "CENTER")
     else:
         if hover == "prompt" and tab != "ASSET":
-            _rrect((x - 2 * ui, y + 8 * ui, w + 4 * ui, h - 16 * ui), 12 * ui, WHITE + (0.05,))
+            _rrect((x, y + 8 * ui, w, h - 16 * ui), (h - 16 * ui) / 2, WHITE + (0.05,))
         hint_w = 0.0
         if placeholder and not status and tab != "ASSET":  # keyboard shortcut hint
             kx = x + w - 8 * ui
             for cap in ("A", "Alt", "Ctrl"):
-                cw = text_width(cap, 10 * ui) + 12 * ui
-                _rrect((kx - cw, y + h / 2 - 10 * ui, cw, 20 * ui), 6 * ui, WHITE + (0.06,), WHITE + (0.14,), 1.0)
-                _text(cap, kx - cw / 2, y + h / 2, 10 * ui, WHITE + (0.5,), None, "CENTER")
+                cw = round(text_width(cap, 10 * ui) + 12 * ui)
+                _rrect((kx - cw, y + h / 2 - 10 * ui, cw, 20 * ui), 6 * ui, WHITE + (0.05,), WHITE + (0.16,), 1.0,
+                       line_bottom=WHITE + (0.08,))
+                _text(cap, kx - cw / 2, y + h / 2, 10 * ui, WHITE + (0.46,), None, "CENTER")
                 kx -= cw + 4 * ui
             hint_w = x + w - kx
         cy = y + h / 2 + (8 * ui if status else 0)
-        _text(prompt, x + 10 * ui, cy, 15 * ui, WHITE + (0.4 if placeholder else 1.0,), w - 20 * ui - hint_w)
+        _text(prompt, x + 10 * ui, cy, 15 * ui, WHITE + (0.42 if placeholder else 1.0,), w - 20 * ui - hint_w)
         if status:
             warn = bool(pending) or status.startswith("Error")
-            sx = x + 10 * ui
+            sx, sy, end = x + 10 * ui, y + h / 2 - 11 * ui, x + w - 10 * ui
             if busy or warn:
-                _poly(_circle(sx + 3 * ui, y + h / 2 - 11 * ui, 3 * ui, steps=12), WARN if warn else accent)
-                sx += 12 * ui
-            _text(status, sx, y + h / 2 - 11 * ui, 10.5 * ui, WARN if warn else WHITE + (0.52,), x + w - 10 * ui - sx)
+                tone = WARN if warn else accent
+                _poly(_circle(sx + 3 * ui, sy, 5.5 * ui, steps=16), tone[:3] + (0.18,))
+                _poly(_circle(sx + 3 * ui, sy, 3 * ui, steps=16), tone)
+                sx += 13 * ui
+            head, sep, cost = status.partition("   |   ")  # the cost stays neutral next to a warning
+            sx += _text(head, sx, sy, 10.5 * ui, WARN if warn else WHITE + (0.55,), end - sx)
+            if sep and end - sx > 60 * ui:
+                sx += 9 * ui
+                _poly(_circle(sx, sy, 1.2 * ui, steps=8), WHITE + (0.35,))
+                _text(cost, sx + 9 * ui, sy, 10.5 * ui, WHITE + (0.55,), end - sx - 9 * ui)
+
+    if "discard" in r:  # secondary action while a generation waits for approval
+        x, y, w, h = r["discard"]
+        lit = hover == "discard"
+        _rrect(r["discard"], h / 2, WHITE + (0.13 if lit else 0.07,), WHITE + (0.30 if lit else 0.16,), 1.0,
+               line_bottom=WHITE + (0.12 if lit else 0.06,))
+        _text("Discard", x + w / 2, y + h / 2, 13 * ui, WHITE + (1.0 if lit else 0.82,), None, "CENTER")
 
     x, y, w, h = r["action"]
     lit = hover == "action"
-    start = x + (w - (text_width(action, 13 * ui) + 24 * ui)) / 2
+    start = round(x + (w - (text_width(action, 13 * ui) + 24 * ui)) / 2)
     if busy and not pending:
         _rrect(r["action"], h / 2, WHITE + (0.16 if lit else 0.10,), WHITE + (0.22,), 1.0, line_bottom=WHITE + (0.06,))
         _icon("spinner", start + 7 * ui, y + h / 2, 7 * ui, accent, ui)
         _text(action, start + 24 * ui, y + h / 2, 13 * ui, WHITE + (0.95,))
     else:
-        if lit:
-            _glow(r["action"], h / 2, accent[:3] + (0.30,), 10 * ui)
-        _rrect(r["action"], h / 2, accent_hi, WHITE + (0.55,), 1.0, bottom=accent if lit else accent_lo, line_bottom=WHITE + (0.0,))
-        ink = (0.04, 0.07, 0.06, 1.0)
+        _glow(r["action"], h / 2, accent[:3] + (0.24 if lit else 0.08,), (12 if lit else 7) * ui, -2 * ui)
+        _rrect(r["action"], h / 2, accent_hi if lit else accent, WHITE + (0.45,), 1.0,
+               bottom=accent if lit else accent_lo, line_bottom=WHITE + (0.0,))
+        ink = INK
         if tab == "ASSET":
             _icon_ext("refresh", start + 7 * ui, y + h / 2, 6.5 * ui, ink, ui)
         else:
-            _spark(start + 6 * ui, y + h / 2 - 1 * ui, 7.5 * ui, ink)
+            _spark(start + 7 * ui, y + h / 2, 7 * ui, ink)
         _text(action, start + 24 * ui, y + h / 2, 13 * ui, ink)
     gpu.state.blend_set("NONE")
 
@@ -1306,9 +1414,10 @@ def unregister():
     if _draw_handle is not None:
         bpy.types.SpaceView3D.draw_handler_remove(_draw_handle, "WINDOW")
         _draw_handle = None
-    if bpy.app.timers.is_registered(_animate):
-        bpy.app.timers.unregister(_animate)
+    for timer in (_animate, _slide_tick):
+        if bpy.app.timers.is_registered(timer):
+            bpy.app.timers.unregister(timer)
     _groups.clear()
-    STATE.update(panel=None, edit=None, field=None, session=False, hits={})
+    STATE.update(panel=None, edit=None, field=None, session=False, hits={}, tab_seen=None, tab_slide=None)
     for cls in reversed(_classes):
         bpy.utils.unregister_class(cls)

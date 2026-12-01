@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "artlist_blender"
-version = "0.5.1"
+version = "0.6.0"
 name = "Artlist for Blender (unofficial)"
 tagline = "Generate images, video and 3D models with your Artlist account"
 maintainer = "Personal use"
