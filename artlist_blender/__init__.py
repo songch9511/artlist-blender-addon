@@ -153,7 +153,8 @@ class ArtlistPreferences(bpy.types.AddonPreferences):
     show_bar: BoolProperty(name="Prompt bar in the viewport", default=True,
                            description="Show the floating Artlist bar at the bottom of 3D Viewports")
     accent: FloatVectorProperty(name="Accent color", subtype="COLOR_GAMMA", size=3, min=0.0, max=1.0,
-                                default=(0.36, 0.93, 0.72), description="Color of the Generate button on the bar")
+                                default=(1.0, 0.855, 0.165),  # Artlist yellow, #FFDA2A
+                                description="Highlight color of the bar: the Generate button, the active tab and selections")
     scene_model: StringProperty(name="Scene builder model", default="sonnet",
                                 description="Claude model that builds scenes (haiku, sonnet, opus or a model ID)")
     bridge_port: IntProperty(name="Bridge port", default=9877, min=1024, max=65535)
@@ -604,7 +605,7 @@ class ARTLIST_OT_connect(_Op):
 
         def done(bal):
             _props(name).account = _account_text(bal)
-            return "Connected."
+            return ""  # the account chip already shows the result
 
         return self.start(context, "Connecting...", work, done)
 

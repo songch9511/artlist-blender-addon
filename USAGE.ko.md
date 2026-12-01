@@ -38,7 +38,7 @@
 | 크레딧 칩 | 클릭하면 Artlist에 연결하고 남은 크레딧을 갱신 |
 | 왼쪽 참조 칸(+) | 참조 선택 패널: 없음 / 뷰포트 / 렌더 / 이미지 파일 / 열려 있는 이미지 |
 | 프롬프트 영역 | 클릭하거나 `Ctrl+Alt+A` 를 누르면 바 안에서 바로 입력. `Enter` 실행, `Esc` 입력 종료, `Ctrl/Cmd+V` 붙여넣기, `Ctrl/Cmd+A` 전체 선택 |
-| **Generate / Build / Refresh** 버튼 | 탭에 맞는 실행. 진행 중에는 **Cancel**, 고비용 승인 대기 중에는 **Approve** 와 **Discard** |
+| **Generate / Build / Refresh** 버튼 | 탭에 맞는 실행. 진행 중에는 **Cancel**, 고비용 승인 대기 중에는 **Approve** 와 그 왼쪽의 **Discard** |
 
 패널은 바깥을 클릭하거나 `Esc` 를 누르면 닫힙니다. 뷰포트가 좁으면 탭이 아이콘만 남고 크레딧 칩이 숨겨집니다.
 
@@ -50,7 +50,7 @@
 - OS 입력 소스는 영문으로 두고 이 전환을 쓰는 것이 가장 확실합니다. OS가 자모를 그대로 넘겨주는 경우에도 조합됩니다.
 - 다른 곳에서 쓴 글을 붙여넣어도 됩니다.
 
-애드온 환경설정에서 UI를 끄거나(**Prompt bar in the viewport**), 버튼 강조색(**Accent color**)과 Scene builder 기본 모델을 바꿀 수 있습니다. 사이드바(N) 패널도 그대로 있습니다.
+애드온 환경설정에서 UI를 끄거나(**Prompt bar in the viewport**), 강조색(**Accent color**, 기본값은 Artlist 노랑 `#FFDA2A`)과 Scene builder 기본 모델을 바꿀 수 있습니다. 사이드바(N) 패널도 그대로 있습니다.
 
 ## Claude Bridge
 

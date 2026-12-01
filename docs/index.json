@@ -8,7 +8,7 @@
       "id": "artlist_blender",
       "name": "Artlist for Blender (unofficial)",
       "tagline": "Generate images, video and 3D models with your Artlist account",
-      "version": "0.5.1",
+      "version": "0.6.0",
       "type": "add-on",
       "maintainer": "Personal use",
       "license": [
@@ -24,9 +24,9 @@
         "Import-Export",
         "Material"
       ],
-      "archive_url": "./artlist_blender-0.5.1.zip",
-      "archive_size": 48955,
-      "archive_hash": "sha256:dadcead2238faddf34d487ef00c008ddf816a7ff78f9771b5ad3a892273ab84a"
+      "archive_url": "./artlist_blender-0.6.0.zip",
+      "archive_size": 51037,
+      "archive_hash": "sha256:44e892ddf9032a34feae18d7ebdfba3738baf862c169f3c01e735e0827e96859"
     }
   ]
 }

@@ -98,7 +98,16 @@ def main():
           and registered(overlay.ARTLIST_OT_ui_click) and registered(overlay.ARTLIST_OT_ui_session)
           and overlay._draw_handle is not None)
     r = overlay.layout(1920, 1.0)
-    check("bar is centred and capped", r["bar"] == (580.0, 30.0, 760.0, 60.0), str(r["bar"]))
+    check("bar is centred and capped", r["bar"] == (520.0, 30.0, 880.0, 60.0), str(r["bar"]))
+    row = [r[k] for k in ("tabs", "model", "settings", "account")]
+    check("row above shares the bar's edges", row[0][0] == r["bar"][0] and row[-1][0] + row[-1][2] == r["bar"][0] + r["bar"][2]
+          and all(a[0] + a[2] + 8 == b[0] for a, b in zip(row, row[1:])), str(row))
+    check("tabs stay put on the asset tab", overlay.layout(1920, 1.0, tab="ASSET")["tabs"] == r["tabs"])
+    lay = overlay.layout(1920, 1.0, pending=True)
+    check("discard sits next to approve", lay["discard"][0] + lay["discard"][2] + 8 == lay["action"][0]
+          and lay["tabs"] == r["tabs"] and lay["account"] == r["account"], str(lay.get("discard")))
+    check("reference button is concentric with the bar", r["ref"][2] == r["ref"][3] == r["bar"][3] - 16
+          and r["ref"][0] - r["bar"][0] == r["ref"][1] - r["bar"][1] == 8)
     check("bar hides in a narrow region", overlay.layout(400, 1.0) is None)
     check("layout scales with the UI", overlay.layout(3840, 2.0)["bar"] == tuple(2 * v for v in r["bar"]))
     check("five tabs", [t[1] for t in overlay.TABS] == ["Scene builder", "3D Model", "Image", "Video", "Asset"]
