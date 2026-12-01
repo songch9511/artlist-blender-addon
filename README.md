@@ -65,13 +65,15 @@ Open Blender: the UI floats at the bottom of the 3D Viewport. Click the credits 
 | Control | What it does |
 |---|---|
 | Model chip | Model list with search and scrolling. Picking a model loads its settings. On the Scene builder tab it picks the Claude model. |
-| Settings chip (sliders icon) | Model options such as aspect ratio and resolution, typed values, result placement, and a cost check |
+| Settings button (round, sliders icon) | Model options such as aspect ratio and resolution, typed values, result placement, and a cost check |
 | Credits chip | Connects to Artlist and refreshes the remaining credits |
-| Reference slot (+) | No reference, viewport, render, image file, or an image already open in Blender |
+| Reference button (round, +) | No reference, viewport, render, image file, or an image already open in Blender. A chosen image shows as a thumbnail. |
 | Prompt area | Click it or press `Ctrl+Alt+A` to type in the bar. `Enter` runs, `Esc` stops typing, `Ctrl/Cmd+V` pastes |
-| **Generate / Build / Refresh** | Runs the current tab. Becomes **Cancel** while running, and **Approve** with a **Discard** chip when Artlist asks to confirm a high cost |
+| **Generate / Build / Refresh** | Runs the current tab. Becomes **Cancel** while running. When Artlist asks to confirm a high cost it becomes **Approve**, with **Discard** to its left; no credits are used until you approve. |
 
 Results are saved in an `artlist` folder next to the .blend file, or in the output folder set in the add-on preferences.
+
+In the add-on preferences you can also hide the viewport UI (**Prompt bar in the viewport**), change the highlight color (**Accent color**, Artlist yellow `#FFDA2A` by default) and set the Scene builder's default model. The sidebar (`N`) panel is still available.
 
 ### Typing Korean
 
