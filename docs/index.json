@@ -1,0 +1,32 @@
+{
+  "version": "v1",
+  "blocklist": [],
+  "assetlib_auth_method": "PER_LIBRARY",
+  "data": [
+    {
+      "schema_version": "1.0.0",
+      "id": "artlist_blender",
+      "name": "Artlist for Blender (unofficial)",
+      "tagline": "Generate images, video and 3D models with your Artlist account",
+      "version": "0.5.1",
+      "type": "add-on",
+      "maintainer": "Personal use",
+      "license": [
+        "SPDX:GPL-3.0-or-later"
+      ],
+      "blender_version_min": "4.2.0",
+      "permissions": {
+        "network": "Run generations on Artlist with your own account",
+        "files": "Save reference captures and downloaded results"
+      },
+      "tags": [
+        "3D View",
+        "Import-Export",
+        "Material"
+      ],
+      "archive_url": "./artlist_blender-0.5.1.zip",
+      "archive_size": 48955,
+      "archive_hash": "sha256:dadcead2238faddf34d487ef00c008ddf816a7ff78f9771b5ad3a892273ab84a"
+    }
+  ]
+}

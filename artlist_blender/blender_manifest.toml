@@ -1,0 +1,15 @@
+schema_version = "1.0.0"
+
+id = "artlist_blender"
+version = "0.5.1"
+name = "Artlist for Blender (unofficial)"
+tagline = "Generate images, video and 3D models with your Artlist account"
+maintainer = "Personal use"
+type = "add-on"
+tags = ["3D View", "Import-Export", "Material"]
+blender_version_min = "4.2.0"
+license = ["SPDX:GPL-3.0-or-later"]
+
+[permissions]
+network = "Run generations on Artlist with your own account"
+files = "Save reference captures and downloaded results"
