@@ -1,3 +1,5 @@
+한국어 | [English](README.en.md)
+
 # Artlist for Blender (비공식)
 
 Blender의 3D 뷰포트에서 내 Artlist 계정으로 이미지·비디오·3D 모델을 생성하고, 결과를 열려 있는 씬에 바로 배치하는 애드온입니다. 장면을 글로 설명하면 Claude가 블록아웃을 만들어 주는 Scene builder와, Claude가 열린 씬을 직접 다루는 Claude Bridge도 들어 있습니다.
